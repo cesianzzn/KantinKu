@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">KantinKu</string>
+
+    <string-array name="study_programs">
+        <item>Select your study program</item>
+        <item>Informatics</item>
+        <item>Information Systems</item>
+        <item>Accounting</item>
+        <item>Management</item>
+        <item>Visual Communication Design</item>
+        <item>Electrical Engineering</item>
+        <item>Other</item>
+    </string-array>
+</resources>

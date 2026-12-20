@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "954921399107",
+    "project_id": "kantinku-9e6f0",
+    "storage_bucket": "kantinku-9e6f0.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:954921399107:android:04b644d3be06650ded75f6",
+        "android_client_info": {
+          "package_name": "com.example.kantinku"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyD9n54LLoMJ2w_CpXthtSoJtyDaI2PgsKs"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
