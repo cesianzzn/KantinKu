@@ -54,6 +54,4 @@ moves the status forward so you can show the whole workflow in a presentation.
 - `util/` – `SessionManager` (SharedPreferences login), `CartManager` (in-memory cart), `Util` (formatting, hashing)
 - `res/layout/` – XML screens, `res/values/themes.xml` – Material 3 theme in pandan green and turmeric yellow
 
-## Screenshots to take for the report
-Login, Register (scroll to show all components), Menu (with cart button), Item detail, Cart,
-Checkout, Order detail (new order banner and after "Demo" status change), My orders, Profile.
+
