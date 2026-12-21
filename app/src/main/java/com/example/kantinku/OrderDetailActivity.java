@@ -14,7 +14,7 @@ import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 
 import java.util.List;
 
-/** Shows one order with its status. Status can be advanced (demo) or cancelled while pending. */
+/** Shows one order with its status. Stall staff advance the status; it can be cancelled while pending. */
 public class OrderDetailActivity extends BaseActivity {
 
     public static final String EXTRA_ORDER_ID = "extra_order_id";
@@ -23,7 +23,7 @@ public class OrderDetailActivity extends BaseActivity {
     private DatabaseHelper db;
     private int orderId;
     private LinearLayout llItems;
-    private MaterialButton btnAdvance, btnCancel;
+    private MaterialButton btnCancel;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -34,21 +34,11 @@ public class OrderDetailActivity extends BaseActivity {
         db = new DatabaseHelper(this);
         orderId = getIntent().getIntExtra(EXTRA_ORDER_ID, -1);
         llItems = findViewById(R.id.llItems);
-        btnAdvance = findViewById(R.id.btnAdvance);
         btnCancel = findViewById(R.id.btnCancel);
 
         if (getIntent().getBooleanExtra(EXTRA_NEW_ORDER, false)) {
             findViewById(R.id.tvBanner).setVisibility(View.VISIBLE);
         }
-
-        btnAdvance.setOnClickListener(v -> {
-            Order order = db.getOrder(orderId);
-            String next = order == null ? null : Order.nextStatus(order.status);
-            if (next != null) {
-                db.updateOrderStatus(orderId, next);
-                load();
-            }
-        });
 
         btnCancel.setOnClickListener(v -> new MaterialAlertDialogBuilder(this)
                 .setTitle("Cancel this order?")
@@ -59,7 +49,11 @@ public class OrderDetailActivity extends BaseActivity {
                 })
                 .setNegativeButton("Keep order", null)
                 .show());
+    }
 
+    @Override
+    protected void onResume() {
+        super.onResume();
         load();
     }
 
@@ -97,13 +91,6 @@ public class OrderDetailActivity extends BaseActivity {
         }
         ((TextView) findViewById(R.id.tvTotal)).setText(Util.rupiah(order.total));
 
-        String next = Order.nextStatus(order.status);
-        if (next == null) {
-            btnAdvance.setVisibility(View.GONE);
-        } else {
-            btnAdvance.setVisibility(View.VISIBLE);
-            btnAdvance.setText("Demo: mark as " + next.toLowerCase());
-        }
         btnCancel.setVisibility(Order.PENDING.equals(order.status) ? View.VISIBLE : View.GONE);
     }
 }

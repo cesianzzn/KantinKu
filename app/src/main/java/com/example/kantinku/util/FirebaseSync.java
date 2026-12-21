@@ -3,6 +3,7 @@ package com.example.kantinku.util;
 import android.util.Log;
 
 import com.example.kantinku.model.CartItem;
+import com.google.android.gms.tasks.Task;
 import com.google.firebase.firestore.FirebaseFirestore;
 
 import java.util.ArrayList;
@@ -53,7 +54,7 @@ public final class FirebaseSync {
                 .addOnSuccessListener(v -> Log.d(TAG, "Order uploaded"))
                 .addOnFailureListener(e -> Log.e(TAG, "Upload failed", e));
     }
-    public static void uploadUser(long userId, String name, String studentId, String email,
+    public static Task<Void> uploadUser(long userId, String name, String studentId, String email,
                                   String faculty, String role, int spicePref) {
         Map<String, Object> user = new HashMap<>();
         user.put("userId", userId);
@@ -65,7 +66,7 @@ public final class FirebaseSync {
         user.put("spicePref", spicePref);
         user.put("createdAt", System.currentTimeMillis());
 
-        FirebaseFirestore.getInstance()
+        return FirebaseFirestore.getInstance()
                 .collection("users")
                 .document(email)
                 .set(user)

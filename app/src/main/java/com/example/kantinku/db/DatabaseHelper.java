@@ -22,7 +22,7 @@ import java.util.List;
 public class DatabaseHelper extends SQLiteOpenHelper {
 
     private static final String DB_NAME = "kantinku.db";
-    private static final int DB_VERSION = 2;
+    private static final int DB_VERSION = 3;
 
     public DatabaseHelper(Context context) {
         super(context.getApplicationContext(), DB_NAME, null, DB_VERSION);
@@ -74,10 +74,16 @@ public class DatabaseHelper extends SQLiteOpenHelper {
                 + "FOREIGN KEY(order_id) REFERENCES orders(id))");
 
         seedFoods(db);
+        upgradeToV3(db);
     }
 
     @Override
     public void onUpgrade(SQLiteDatabase db, int oldVersion, int newVersion) {
+        if (oldVersion == 2) {
+            upgradeToV3(db);   // keeps existing accounts and orders
+            return;
+        }
+        db.execSQL("DROP TABLE IF EXISTS stalls");
         db.execSQL("DROP TABLE IF EXISTS order_items");
         db.execSQL("DROP TABLE IF EXISTS orders");
         db.execSQL("DROP TABLE IF EXISTS foods");
@@ -146,12 +152,30 @@ public class DatabaseHelper extends SQLiteOpenHelper {
         return getWritableDatabase().insert("users", null, v);
     }
 
-    /** @return the user when email + password hash match, otherwise null */
-    public User login(String email, String passwordHash) {
-        try (Cursor c = getReadableDatabase().query("users", null, "email=? AND password=?",
-                new String[]{email, passwordHash}, null, null, null)) {
+    public User findByEmail(String email) {
+        try (Cursor c = getReadableDatabase().query("users", null, "email=?",
+                new String[]{email}, null, null, null)) {
             return c.moveToFirst() ? readUser(c) : null;
         }
+    }
+
+    /** Local profile copy. Passwords live only in Firebase. Keeps the id, so orders and stall stay linked. */
+    public User upsertUser(String name, String studentId, String email, String faculty,
+                           String role, int spicePref) {
+        User old = findByEmail(email);
+        if (old == null) {
+            insertUser(name, studentId, email, "", faculty, role, spicePref);
+        } else {
+            ContentValues v = new ContentValues();
+            v.put("name", name);
+            v.put("student_id", studentId);
+            v.put("faculty", faculty);
+            v.put("role", role);
+            v.put("spice_pref", spicePref);
+            v.put("password", "");
+            getWritableDatabase().update("users", v, "email=?", new String[]{email});
+        }
+        return findByEmail(email);
     }
 
     public User getUser(int id) {
@@ -185,7 +209,7 @@ public class DatabaseHelper extends SQLiteOpenHelper {
 
     public List<Food> getFoods(String category, String search) {
         List<Food> list = new ArrayList<>();
-        StringBuilder where = new StringBuilder("1=1");
+        StringBuilder where = new StringBuilder("available=1 AND deleted=0");
         List<String> args = new ArrayList<>();
 
         if (category != null && !category.equals("All")) {
@@ -266,6 +290,7 @@ public class DatabaseHelper extends SQLiteOpenHelper {
                 line.put("qty", item.qty);
                 line.put("unit_price", item.unitPrice);
                 line.put("options", item.options);
+                line.put("status", Order.PENDING);
                 db.insert("order_items", null, line);
             }
 
@@ -322,6 +347,7 @@ public class DatabaseHelper extends SQLiteOpenHelper {
         ContentValues v = new ContentValues();
         v.put("status", status);
         getWritableDatabase().update("orders", v, "id=?", new String[]{String.valueOf(orderId)});
+        getWritableDatabase().update("order_items", v, "order_id=?", new String[]{String.valueOf(orderId)});
     }
 
     public int countOrders(int userId) {
@@ -343,5 +369,150 @@ public class DatabaseHelper extends SQLiteOpenHelper {
         o.createdAt = c.getLong(c.getColumnIndexOrThrow("created_at"));
         o.summary = c.getString(c.getColumnIndexOrThrow("summary"));
         return o;
+    }
+
+    // ------------------------------------------------------------------ stalls (staff)
+
+    private void upgradeToV3(SQLiteDatabase db) {
+        db.execSQL("ALTER TABLE foods ADD COLUMN available INTEGER NOT NULL DEFAULT 1");
+        db.execSQL("ALTER TABLE foods ADD COLUMN deleted INTEGER NOT NULL DEFAULT 0");
+        db.execSQL("ALTER TABLE order_items ADD COLUMN status TEXT NOT NULL DEFAULT 'Pending'");
+        db.execSQL("UPDATE order_items SET status=(SELECT status FROM orders WHERE orders.id=order_id)");
+        db.execSQL("CREATE TABLE stalls (name TEXT PRIMARY KEY COLLATE NOCASE, owner_id INTEGER UNIQUE)");
+        db.execSQL("INSERT OR IGNORE INTO stalls(name) SELECT DISTINCT stall FROM foods");
+    }
+
+    /** @return the stall owned by this user, or null */
+    public String getStall(int ownerId) {
+        try (Cursor c = getReadableDatabase().rawQuery("SELECT name FROM stalls WHERE owner_id=?",
+                new String[]{String.valueOf(ownerId)})) {
+            return c.moveToFirst() ? c.getString(0) : null;
+        }
+    }
+
+    public List<String> unownedStalls() {
+        List<String> list = new ArrayList<>();
+        try (Cursor c = getReadableDatabase().rawQuery(
+                "SELECT name FROM stalls WHERE owner_id IS NULL ORDER BY name", null)) {
+            while (c.moveToNext()) list.add(c.getString(0));
+        }
+        return list;
+    }
+
+    public boolean registerStall(String name, int ownerId) {
+        ContentValues v = new ContentValues();
+        v.put("name", name);
+        v.put("owner_id", ownerId);
+        return getWritableDatabase().insert("stalls", null, v) != -1;
+    }
+
+    public void claimStall(String name, int ownerId) {
+        ContentValues v = new ContentValues();
+        v.put("owner_id", ownerId);
+        getWritableDatabase().update("stalls", v, "name=? AND owner_id IS NULL", new String[]{name});
+    }
+
+    /** Includes sold-out items. */
+    public List<Food> getStallFoods(String stall) {
+        List<Food> list = new ArrayList<>();
+        try (Cursor c = getReadableDatabase().query("foods", null, "stall=? AND deleted=0",
+                new String[]{stall}, null, null, "name ASC")) {
+            while (c.moveToNext()) list.add(readFood(c));
+        }
+        return list;
+    }
+
+    public boolean isAvailable(int foodId) {
+        try (Cursor c = getReadableDatabase().rawQuery(
+                "SELECT 1 FROM foods WHERE id=? AND available=1 AND deleted=0",
+                new String[]{String.valueOf(foodId)})) {
+            return c.moveToFirst();
+        }
+    }
+
+    /** id 0 adds a new item. */
+    public void saveFood(int id, String stall, String name, String desc, String category, int price) {
+        ContentValues v = new ContentValues();
+        v.put("name", name);
+        v.put("description", desc);
+        v.put("category", category);
+        v.put("price", price);
+        if (id == 0) {
+            v.put("stall", stall);
+            v.put("emoji", "🍽️");
+            getWritableDatabase().insert("foods", null, v);
+        } else {
+            getWritableDatabase().update("foods", v, "id=? AND stall=?",
+                    new String[]{String.valueOf(id), stall});
+        }
+    }
+
+    /** column is "available" or "deleted". */
+    public void setFoodFlag(int id, String column, boolean on) {
+        ContentValues v = new ContentValues();
+        v.put(column, on ? 1 : 0);
+        getWritableDatabase().update("foods", v, "id=?", new String[]{String.valueOf(id)});
+    }
+
+    /** Open lines for one stall: {orderId, status, customer, pickup, type, notes, item, options}. */
+    public List<String[]> stallQueue(String stall) {
+        List<String[]> list = new ArrayList<>();
+        try (Cursor c = getReadableDatabase().rawQuery(
+                "SELECT o.id, i.status, u.name, o.pickup_time, o.order_type, o.notes,"
+                        + " i.qty || 'x ' || i.name, i.options FROM order_items i"
+                        + " JOIN orders o ON o.id=i.order_id JOIN foods f ON f.id=i.food_id"
+                        + " JOIN users u ON u.id=o.user_id WHERE f.stall=?"
+                        + " AND i.status NOT IN ('Completed','Cancelled') ORDER BY o.created_at, i.id",
+                new String[]{stall})) {
+            while (c.moveToNext()) {
+                String[] row = new String[8];
+                for (int i = 0; i < 8; i++) row[i] = c.getString(i);
+                list.add(row);
+            }
+        }
+        return list;
+    }
+
+    /** Moves this stall's lines forward, then derives the whole order's status. */
+    public void advanceStallOrder(int orderId, String stall, String next) {
+        SQLiteDatabase db = getWritableDatabase();
+        String[] id = {String.valueOf(orderId)};
+        db.execSQL("UPDATE order_items SET status=? WHERE order_id=? AND status<>'Cancelled'"
+                        + " AND food_id IN (SELECT id FROM foods WHERE stall=?)",
+                new Object[]{next, orderId, stall});
+        int total = 0, pending = 0, done = 0, ready = 0;
+        try (Cursor c = db.rawQuery("SELECT status FROM order_items WHERE order_id=?", id)) {
+            while (c.moveToNext()) {
+                total++;
+                String s = c.getString(0);
+                if (Order.PENDING.equals(s)) pending++;
+                if (Order.READY.equals(s)) ready++;
+                if (Order.COMPLETED.equals(s)) done++;
+            }
+        }
+        ContentValues v = new ContentValues();
+        v.put("status", done == total ? Order.COMPLETED : ready + done == total ? Order.READY
+                                                          : pending == total ? Order.PENDING : Order.PREPARING);
+        db.update("orders", v, "id=?", id);
+    }
+
+    /** Finished lines of one stall: {orderId, status, buyer, email, createdAt, item, subtotal}. */
+    public List<String[]> stallHistory(String stall) {
+        List<String[]> list = new ArrayList<>();
+        try (Cursor c = getReadableDatabase().rawQuery(
+                "SELECT o.id, i.status, u.name, u.email, o.created_at,"
+                        + " i.qty || 'x ' || i.name, i.qty * i.unit_price FROM order_items i"
+                        + " JOIN orders o ON o.id=i.order_id JOIN foods f ON f.id=i.food_id"
+                        + " JOIN users u ON u.id=o.user_id WHERE f.stall=?"
+                        + " AND i.status IN ('Completed','Cancelled')"
+                        + " ORDER BY o.created_at DESC, i.id",
+                new String[]{stall})) {
+            while (c.moveToNext()) {
+                String[] row = new String[7];
+                for (int i = 0; i < 7; i++) row[i] = c.getString(i);
+                list.add(row);
+            }
+        }
+        return list;
     }
 }

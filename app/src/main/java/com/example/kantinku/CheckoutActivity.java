@@ -113,6 +113,13 @@ public class CheckoutActivity extends BaseActivity {
             notes = (notes.isEmpty() ? "" : notes + " | ") + "Customer brings own container";
         }
 
+        for (CartItem item : CartManager.getItems()) {
+            if (!db.isAvailable(item.foodId)) {
+                Toast.makeText(this, item.name + " is sold out. Remove it from your cart.", Toast.LENGTH_LONG).show();
+                return;
+            }
+        }
+
         long orderId = db.placeOrder(session.getUserId(), CartManager.getItems(), pickup, type, payment, notes);
         if (orderId == -1) {
             Toast.makeText(this, "We could not place your order. Please try again.", Toast.LENGTH_LONG).show();

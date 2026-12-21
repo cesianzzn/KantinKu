@@ -21,6 +21,10 @@ import com.google.android.material.textfield.TextInputEditText;
 import com.google.android.material.textfield.TextInputLayout;
 
 import java.util.Locale;
+import com.example.kantinku.model.User;
+import com.google.firebase.auth.FirebaseAuth;
+import com.google.firebase.auth.FirebaseAuthUserCollisionException;
+import com.example.kantinku.util.Auth;
 import com.example.kantinku.util.FirebaseSync;
 
 /**
@@ -104,11 +108,11 @@ public class RegisterActivity extends BaseActivity {
             tilNim.setError("Your ID should be 6 to 15 digits");
             ok = false;
         }
-        if (!Patterns.EMAIL_ADDRESS.matcher(email).matches()) {
-            tilEmail.setError("Enter a valid email, like name@campus.ac.id");
-            ok = false;
-        } else if (db.emailExists(email)) {
-            tilEmail.setError("This email is already registered. Try logging in.");
+        RadioButton picked = findViewById(rgRole.getCheckedRadioButtonId());
+        String pickedRole = picked != null ? picked.getText().toString() : "Student";
+        if (!Patterns.EMAIL_ADDRESS.matcher(email).matches() || !Auth.matchesRole(email, pickedRole)) {
+            tilEmail.setError(pickedRole + " accounts need an email ending in "
+                    + ("Student".equals(pickedRole) ? Auth.STUDENT_DOMAIN : Auth.STAFF_DOMAIN));
             ok = false;
         }
         if (password.length() < 6) {
@@ -136,19 +140,32 @@ public class RegisterActivity extends BaseActivity {
         Object selectedFaculty = spFaculty.getSelectedItem();
         String faculty = selectedFaculty != null ? selectedFaculty.toString() : "";
 
-        long id = db.insertUser(name, nim, email, Util.sha256(password),
-                faculty, role, sbSpice.getProgress());
-        if (id == -1) {
-            Toast.makeText(this, "Could not create the account. Please try again.", Toast.LENGTH_LONG).show();
-            return;
-        }
-        FirebaseSync.uploadUser(id, name, nim, email, faculty, role, sbSpice.getProgress());
-
-        Toast.makeText(this, "Account created. Log in to start ordering.", Toast.LENGTH_SHORT).show();
-        Intent intent = new Intent(this, LoginActivity.class);
-        intent.putExtra(LoginActivity.EXTRA_EMAIL, email);
-        intent.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP);
-        startActivity(intent);
-        finish();
+        View button = findViewById(R.id.btnRegister);
+        button.setEnabled(false);
+        FirebaseAuth auth = FirebaseAuth.getInstance();
+        auth.createUserWithEmailAndPassword(email, password)
+                .addOnFailureListener(e -> {
+                    button.setEnabled(true);
+                    if (e instanceof FirebaseAuthUserCollisionException) {
+                        tilEmail.setError("Already registered. Log in or use Forgot password.");
+                    } else {
+                        Toast.makeText(this, e.getLocalizedMessage(), Toast.LENGTH_LONG).show();
+                    }
+                })
+                .addOnSuccessListener(result -> {
+                    User u = db.upsertUser(name, nim, email, faculty, role, sbSpice.getProgress());
+                    // Sign out only after the profile upload, since it needs the signed-in user.
+                    FirebaseSync.uploadUser(u.id, name, nim, email, faculty, role, u.spicePref)
+                            .addOnCompleteListener(done -> {
+                        auth.signOut();
+                        Toast.makeText(this, "Account created. You can log in now.",
+                                Toast.LENGTH_LONG).show();
+                        Intent intent = new Intent(this, LoginActivity.class);
+                        intent.putExtra(LoginActivity.EXTRA_EMAIL, email);
+                        intent.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP);
+                        startActivity(intent);
+                        finish();
+                    });
+                });
     }
 }

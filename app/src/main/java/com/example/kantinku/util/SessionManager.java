@@ -3,6 +3,8 @@ package com.example.kantinku.util;
 import android.content.Context;
 import android.content.SharedPreferences;
 
+import com.google.firebase.auth.FirebaseAuth;
+
 /** Remembers which user is logged in (SharedPreferences). */
 public class SessionManager {
     private static final String PREF = "kantinku_session";
@@ -23,11 +25,12 @@ public class SessionManager {
     }
 
     public boolean isLoggedIn() {
-        return getUserId() != -1;
+        return getUserId() != -1 && FirebaseAuth.getInstance().getCurrentUser() != null;
     }
 
     public void logout() {
         prefs.edit().remove(KEY_USER_ID).apply();
         CartManager.clear();
+        FirebaseAuth.getInstance().signOut();
     }
 }
